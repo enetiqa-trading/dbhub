@@ -1,0 +1,49 @@
+name: enetra-release
+
+on:
+  push:
+    tags:
+      - 'v*-enetra.*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Instalace závislostí
+        run: pnpm install --frozen-lockfile
+
+      - name: Kontrola verze proti tagu
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          if [ "v$PKG_VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "Verze v package.json ($PKG_VERSION) neodpovídá tagu $GITHUB_REF_NAME"
+            exit 1
+          fi
+
+      - name: Sestavení
+        run: pnpm run build
+
+      - name: Balíček .tgz
+        run: |
+          npm pack
+          ls -l *.tgz
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" *.tgz \
+            --title "$GITHUB_REF_NAME" \
+            --notes "Firemní build DBHub z upstream verze ${GITHUB_REF_NAME%-enetra.*}."
