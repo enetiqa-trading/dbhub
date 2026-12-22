@@ -1,0 +1,50 @@
+name: enetra-mcpb-release
+
+on:
+  push:
+    tags:
+      - 'v*-enetra.*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Instalace závislostí
+        run: pnpm install --frozen-lockfile
+
+      - name: Sestavení a test bundle
+        run: |
+          pnpm run build:mcpb
+          pnpm run test:mcpb
+
+      - name: Kontrola verze a přejmenování
+        run: |
+          MCPB=$(find . -name '*.mcpb' -not -path './node_modules/*' | head -1)
+          if [ -z "$MCPB" ]; then echo "Soubor .mcpb nenalezen"; exit 1; fi
+          BUNDLE_VERSION=$(unzip -p "$MCPB" manifest.json | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).version")
+          if [ "v$BUNDLE_VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "Verze v manifestu bundle ($BUNDLE_VERSION) neodpovídá tagu $GITHUB_REF_NAME"
+            exit 1
+          fi
+          cp "$MCPB" "dbhub-${GITHUB_REF_NAME#v}.mcpb"
+          ls -l dbhub-*.mcpb
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dbhub-*.mcpb \
+            --title "$GITHUB_REF_NAME" \
+            --notes "Firemní build DBHub (MCPB) z upstream verze ${GITHUB_REF_NAME%-enetra.*}."
